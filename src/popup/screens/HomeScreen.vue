@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Archive,
   BookOpen,
   ChevronRight,
   EyeOff,
@@ -14,6 +15,7 @@ import { serverFeaturesEnabled } from "@src/common/build-env";
 import type { Settings } from "@src/common/settings";
 
 type ToggleKey =
+  | "archiveDownloads"
   | "hideWorks"
   | "enableTagHighlighter"
   | "ao3ThemeEnabled"
@@ -53,6 +55,13 @@ const quickToggles: QuickToggle[] = [
   },
 ];
 
+const archiveToggle: QuickToggle = {
+  key: "archiveDownloads",
+  label: "Archive downloads",
+  icon: Archive,
+  hint: "Fetch what your server is waiting for while you're on AO3",
+};
+
 const navRows = [
   {
     screen: "filters" as const,
@@ -91,6 +100,10 @@ const serverConnected = computed(() =>
       props.settings?.apiToken,
   ),
 );
+
+const visibleToggles = computed(() =>
+  serverConnected.value ? [...quickToggles, archiveToggle] : quickToggles,
+);
 </script>
 
 <template>
@@ -115,7 +128,7 @@ const serverConnected = computed(() =>
   <!-- Quick toggles -->
   <div class="border-t border-surface-800">
     <button
-      v-for="item in quickToggles"
+      v-for="item in visibleToggles"
       :key="item.key"
       role="switch"
       :aria-checked="settings?.[item.key] ?? false"

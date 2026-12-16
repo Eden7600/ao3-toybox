@@ -1,6 +1,7 @@
 import type { CommonTagResponse } from "@src/background/handlers/common-tag-handler";
 import type { RegexTagResponse } from "@src/background/handlers/regex-tag-handler";
 import { defineExtensionMessaging } from "@webext-core/messaging";
+import type { ArchiveTag, TagPageOutcome } from "./archive";
 import type { CommonTag } from "./models/CommonTag";
 import type { RegexTag } from "./models/RegexTag";
 import type { Subscription } from "./models/Subscription";
@@ -18,6 +19,14 @@ interface ProtocolMap {
   // Tag enrichment (Cloudflare-challenge fallback tier)
   enrichTagViaTab(input: string): Promise<ParsedTagPage | null>;
   reportTagPageParse(input: ParsedTagPage): Promise<void>;
+
+  // Archiving through the connected server
+  archiveTick(): Promise<ArchiveTag | null>;
+  archiveCheckPassed(): Promise<void>;
+  submitArchiveTag(input: {
+    tag: ArchiveTag;
+    page: TagPageOutcome;
+  }): Promise<void>;
 
   // Regex Tag Operations
   fetchRegexTag(input: string): Promise<RegexTag | null>;

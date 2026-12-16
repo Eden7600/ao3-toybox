@@ -1,4 +1,5 @@
 import { messaging } from "@src/common/messaging";
+import { ArchiveHandler } from "./handlers/archive-handler";
 import { CommonTagHandler } from "./handlers/common-tag-handler";
 import { RegexTagHandler } from "./handlers/regex-tag-handler";
 import { SubscriptionHandler } from "./handlers/subscription-handler";
@@ -10,6 +11,7 @@ const regexTagHandler = new RegexTagHandler();
 const subscriptionHandler = new SubscriptionHandler();
 const tagEnrichmentHandler = new TagEnrichmentHandler();
 const workStatusHandler = new WorkStatusHandler();
+const archiveHandler = new ArchiveHandler(tagEnrichmentHandler);
 
 // Local work status (local mode only)
 messaging.onMessage("getLocalWorkStatuses", async (message) => {
@@ -63,6 +65,20 @@ messaging.onMessage("reportTagPageParse", async (message) => {
   // webextension-polyfill types; narrow it to the piece we use.
   const sender = message.sender as unknown as { tab?: { id?: number } };
   tagEnrichmentHandler.reportParse(sender.tab?.id, message.data);
+});
+
+// Archive Handlers
+messaging.onMessage("archiveTick", async () => {
+  return archiveHandler.tick();
+});
+
+messaging.onMessage("archiveCheckPassed", async (message) => {
+  const sender = message.sender as unknown as { tab?: { id?: number } };
+  tagEnrichmentHandler.reportLoaded(sender.tab?.id);
+});
+
+messaging.onMessage("submitArchiveTag", async (message) => {
+  return archiveHandler.submitTag(message.data.tag, message.data.page);
 });
 
 // Regex Tag Handlers
