@@ -14,6 +14,15 @@ export type ArchiveTag = {
   lock_owner: string;
 };
 
+/** An EPUB the server wants. */
+export type ArchiveDownload = { id: string; work_id: number | string };
+
+/** What became of a download; "challenge" leaves its tab to the reader. */
+export type ArchiveOutcome =
+  | { kind: "stored" | "challenge" }
+  | { kind: "wait"; retryAfterMs?: number }
+  | { kind: "missing" | "unavailable"; reason: string };
+
 /** "missing" means AO3 answered that the tag doesn't exist. */
 export type TagPageOutcome = ParsedTagPage | "missing" | null;
 

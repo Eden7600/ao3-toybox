@@ -92,7 +92,14 @@ export default function (): PartialDeep<browser._manifest.WebExtensionManifest> 
           ]
         : []),
     ],
-    permissions: ["storage", "unlimitedStorage"],
+    permissions: [
+      "storage",
+      "unlimitedStorage",
+      // Archiving reads EPUBs from AO3's download host (archive-handler)
+      ...(process.env.SERVER_FEATURES === "disabled"
+        ? []
+        : ["declarativeNetRequestWithHostAccess"]),
+    ],
     host_permissions: AO3_MATCH_PATTERNS,
     ...(firefox && {
       browser_specific_settings: {

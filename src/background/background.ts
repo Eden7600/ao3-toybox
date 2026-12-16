@@ -69,15 +69,21 @@ messaging.onMessage("reportTagPageParse", async (message) => {
 
 // Archive Handlers
 if (serverFeaturesEnabled) {
-  const archiveHandler = new ArchiveHandler(tagEnrichmentHandler);
+  const archiveHandler = new ArchiveHandler();
 
   messaging.onMessage("archiveTick", async () => {
     return archiveHandler.tick();
   });
 
-  messaging.onMessage("archiveCheckPassed", async (message) => {
-    const sender = message.sender as unknown as { tab?: { id?: number } };
-    tagEnrichmentHandler.reportLoaded(sender.tab?.id);
+  const senderTabId = (message: { sender: unknown }) =>
+    (message.sender as { tab?: { id?: number } }).tab?.id;
+
+  messaging.onMessage("archiveDownloadForTab", async (message) => {
+    return archiveHandler.downloadFor(senderTabId(message));
+  });
+
+  messaging.onMessage("archiveOutcome", async (message) => {
+    return archiveHandler.finish(senderTabId(message), message.data);
   });
 
   messaging.onMessage("submitArchiveTag", async (message) => {

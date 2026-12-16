@@ -1,56 +1,112 @@
 import {
   archiveTagPath,
-  classifyEpubResponse,
-  retryAfterMs,
   toAliasCheckResult,
+  type ArchiveDownload,
+  type ArchiveOutcome,
   type ArchiveTag,
   type TagPageOutcome,
 } from "@src/common/archive";
 import { AO3_CANONICAL_DOMAIN } from "@src/common/ao3";
-import { serverFeaturesEnabled } from "@src/common/build-env";
 import { Logger } from "@src/common/logger";
 import { authService } from "@src/common/services/auth-service";
 import { getAllSettings } from "@src/common/settings";
 import { localExtStorage } from "@webext-core/storage";
-import type { TagEnrichmentHandler } from "./tag-enrichment-handler";
 
 const logger = new Logger("BG-Archive");
 
-// One AO3 request at a time, at most this often: AO3 allows archiving as
-// long as it's gentle.
+// One work or tag at a time, at most this often: AO3 allows archiving as long
+// as it's gentle.
 const INTERVAL_MS = 60_000;
 const BACKOFF_MS = 10 * 60_000;
+// The server hands a download out again after an hour
+const JOB_MAX_AGE_MS = 55 * 60_000;
 // Persisted, because the browser stops an idle background worker
 const NEXT_AT_KEY = "archiveNextAt";
+const JOB_KEY = "archiveJob";
 
 const CHECK_NEEDED_TITLE =
-  "Archiving is paused: AO3 wants to check you're human. Download any work on AO3 to pass it.";
+  "AO3 wants to check you're human: open the AO3 tab that archiving left in the background";
 
-// See tag-enrichment-handler: only Firefox's types are in the type roots.
-declare const chrome: { action: typeof browser.action };
+type Job = { tabId: number; startedAt: number; download: ArchiveDownload };
+
+// Only firefox-webext-browser is in the tsconfig type roots (see
+// tag-enrichment-handler); both browsers have the same promise-based APIs.
+declare const chrome: Pick<
+  typeof browser,
+  "action" | "declarativeNetRequest" | "tabs"
+>;
+
+const api = () => (typeof browser === "undefined" ? chrome : browser);
 
 async function showCheckNeeded(needed: boolean): Promise<void> {
-  const { action } = typeof browser === "undefined" ? chrome : browser;
-
-  await action.setBadgeText({ text: needed ? "!" : "" });
-  await action.setTitle({ title: needed ? CHECK_NEEDED_TITLE : "AO3 Toybox" });
+  await api().action.setBadgeText({ text: needed ? "!" : "" });
+  await api().action.setTitle({
+    title: needed ? CHECK_NEEDED_TITLE : "AO3 Toybox",
+  });
 }
 
-type DownloadJob = { id: string; work_id: number | string };
+/**
+ * AO3 redirects a work's download link to its download host, which doesn't
+ * let AO3's own pages read the file. Allow that, for AO3's pages only.
+ */
+async function allowReadingDownloads(): Promise<void> {
+  const header = (name: string, value: string) => ({
+    header: name,
+    operation: "set" as const,
+    value,
+  });
+
+  await api().declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [1],
+    addRules: [
+      {
+        id: 1,
+        condition: {
+          requestDomains: [`download.${AO3_CANONICAL_DOMAIN}`],
+          initiatorDomains: [AO3_CANONICAL_DOMAIN],
+          resourceTypes: ["xmlhttprequest"],
+        },
+        action: {
+          type: "modifyHeaders",
+          responseHeaders: [
+            header(
+              "access-control-allow-origin",
+              `https://${AO3_CANONICAL_DOMAIN}`,
+            ),
+            header("access-control-allow-credentials", "true"),
+            header(
+              "access-control-expose-headers",
+              "content-disposition, cf-mitigated, retry-after",
+            ),
+          ],
+        },
+      },
+    ],
+  });
+}
 
 /**
  * Fetches what the connected server wants archived: pending EPUB downloads
  * first, then tag checks. Driven by ticks from a visible AO3 tab, so it only
- * runs while the reader is on AO3.
+ * starts something while the reader is on AO3.
+ *
+ * A download opens the work's page in a background tab, where the
+ * archive-download content script follows AO3's own EPUB link and reports
+ * back. If AO3 wants a human check, the tab stays open for the reader to pass
+ * it, and the script carries on from there.
  */
 export class ArchiveHandler {
   private busy = false;
 
-  constructor(private readonly tabs: TagEnrichmentHandler) {}
+  constructor() {
+    api().tabs.onRemoved.addListener((tabId) => {
+      void this.tabClosed(tabId);
+    });
+  }
 
-  /** Does one item's work; a returned tag is for the calling tab to fetch. */
+  /** Starts what is due; a returned tag is for the calling tab to fetch. */
   async tick(): Promise<ArchiveTag | null> {
-    if (!serverFeaturesEnabled || this.busy) {
+    if (this.busy) {
       return null;
     }
 
@@ -58,27 +114,29 @@ export class ArchiveHandler {
 
     try {
       const settings = await getAllSettings();
-      const enabled = settings.archiveDownloads || settings.archiveTagChecks;
       const nextAt = Number(await localExtStorage.getItem(NEXT_AT_KEY));
 
-      if (!settings.archiveDownloads) {
-        await showCheckNeeded(false);
-      }
-
-      if (!settings.connectToServer || !enabled || Date.now() < nextAt) {
+      if (
+        !settings.connectToServer ||
+        Date.now() < nextAt ||
+        (await this.jobInProgress())
+      ) {
         return null;
       }
 
-      await this.pause(INTERVAL_MS);
+      if (settings.archiveDownloads) {
+        await this.pause(INTERVAL_MS);
 
-      if (settings.archiveDownloads && (await this.downloadNext())) {
-        return null;
+        if (await this.startDownload()) {
+          return null;
+        }
       }
 
       if (!settings.archiveTagChecks) {
         return null;
       }
 
+      await this.pause(INTERVAL_MS);
       const { tag } = await authService.apiCall<{ tag: ArchiveTag | null }>(
         "/api/fanfic/tags/next-for-alias-check",
       );
@@ -120,90 +178,123 @@ export class ArchiveHandler {
     });
   }
 
+  /** The download a tab was opened for, if any. */
+  async downloadFor(
+    tabId: number | undefined,
+  ): Promise<ArchiveDownload | null> {
+    const job = await this.getJob();
+
+    return job && job.tabId === tabId ? job.download : null;
+  }
+
+  /** What became of the download in a tab. */
+  async finish(
+    tabId: number | undefined,
+    outcome: ArchiveOutcome,
+  ): Promise<void> {
+    const job = await this.getJob();
+
+    if (!job || job.tabId !== tabId) {
+      return;
+    }
+
+    logger.log(`Work ${String(job.download.work_id)}: ${outcome.kind}`);
+    await showCheckNeeded(outcome.kind === "challenge");
+
+    if (outcome.kind === "challenge") {
+      return;
+    }
+
+    if (outcome.kind === "wait") {
+      await this.pause(Math.max(BACKOFF_MS, outcome.retryAfterMs ?? 0));
+    }
+
+    // Cleared first, so closing the tab isn't taken for the reader doing it
+    await localExtStorage.removeItem(JOB_KEY);
+    await api().tabs.remove(job.tabId);
+
+    if (outcome.kind === "missing" || outcome.kind === "unavailable") {
+      await authService.apiCall(
+        `/api/fanfic/downloads/${encodeURIComponent(job.download.id)}/failure`,
+        "POST",
+        {
+          reason: outcome.reason,
+          deleted_from_ao3: outcome.kind === "missing",
+        },
+      );
+    }
+  }
+
   /** Returns false when the server has nothing to download. */
-  private async downloadNext(): Promise<boolean> {
+  private async startDownload(): Promise<boolean> {
     const { download } = await authService.apiCall<{
-      download: DownloadJob | null;
+      download: ArchiveDownload | null;
     }>("/api/fanfic/downloads/next?via=extension");
 
     if (!download) {
       return false;
     }
 
-    const url = `https://${AO3_CANONICAL_DOMAIN}/downloads/${encodeURIComponent(String(download.work_id))}/work.epub`;
-    let response = await fetch(url, { credentials: "include" });
-    let verdict = classifyEpubResponse(response);
+    await allowReadingDownloads();
+    // Opened blank first, so the job is stored before the page asks for it
+    const tab = await api().tabs.create({ url: "about:blank", active: false });
 
-    if (verdict === "challenge") {
-      // Cloudflare checks /downloads/ separately, so load one in a tab; a work
-      // that can't exist, because a real one would be saved to disk.
-      const passed = await this.tabs.loadInTab(
-        `https://${AO3_CANONICAL_DOMAIN}/downloads/0/check.epub`,
-      );
-
-      if (passed) {
-        response = await fetch(url, { credentials: "include" });
-        verdict = classifyEpubResponse(response);
-      }
+    if (tab.id === undefined) {
+      return true;
     }
 
-    // A check that needs a click is the reader's to pass
-    await showCheckNeeded(verdict === "challenge");
-
-    logger.log(`Work ${String(download.work_id)}: ${verdict}`);
-
-    if (verdict === "epub") {
-      await this.upload(download, response);
-    } else if (verdict === "missing" || verdict === "unavailable") {
-      await this.fail(
-        download,
-        verdict === "missing"
-          ? `AO3 HTTP ${String(response.status)}`
-          : "AO3 redirected to another page (restricted or hidden work?)",
-        verdict === "missing",
-      );
-    } else {
-      await this.pause(
-        Math.max(BACKOFF_MS, retryAfterMs(response.headers.get("retry-after"))),
-      );
-    }
+    await localExtStorage.setItem(JOB_KEY, {
+      tabId: tab.id,
+      startedAt: Date.now(),
+      download,
+    } satisfies Job);
+    await api().tabs.update(tab.id, {
+      url: `https://${AO3_CANONICAL_DOMAIN}/works/${encodeURIComponent(String(download.work_id))}?view_adult=true`,
+    });
 
     return true;
   }
 
-  private async upload(download: DownloadJob, epub: Response): Promise<void> {
-    const filename =
-      /filename="([^"]+)"/.exec(
-        epub.headers.get("content-disposition") ?? "",
-      )?.[1] ?? `${String(download.work_id)}.epub`;
-    const form = new FormData();
-    form.append("file", await epub.blob(), filename);
-    form.append("filename", filename);
+  private async jobInProgress(): Promise<boolean> {
+    const job = await this.getJob();
 
-    const response = await authService.authenticatedFetch(
-      await authService.apiUrl(
-        `/api/fanfic/downloads/${encodeURIComponent(download.id)}/file`,
-      ),
-      { method: "POST", headers: { Accept: "application/json" }, body: form },
-    );
+    if (!job) {
+      return false;
+    }
 
-    if (response.status === 422) {
-      await this.fail(download, "The server refused the file", false);
-    } else if (!response.ok) {
-      throw new Error(`Upload failed: ${String(response.status)}`);
+    // A browser restart leaves the job behind without its tab
+    const open = await api()
+      .tabs.get(job.tabId)
+      .then(
+        () => true,
+        () => false,
+      );
+
+    if (open && Date.now() - job.startedAt < JOB_MAX_AGE_MS) {
+      return true;
+    }
+
+    await localExtStorage.removeItem(JOB_KEY);
+    await showCheckNeeded(false);
+
+    if (open) {
+      await api().tabs.remove(job.tabId);
+    }
+
+    return false;
+  }
+
+  /** The reader closed the tab: leave them alone for a while. */
+  private async tabClosed(tabId: number): Promise<void> {
+    if ((await this.getJob())?.tabId === tabId) {
+      await localExtStorage.removeItem(JOB_KEY);
+      await showCheckNeeded(false);
+      await this.pause(BACKOFF_MS);
     }
   }
 
-  private async fail(
-    download: DownloadJob,
-    reason: string,
-    deleted: boolean,
-  ): Promise<void> {
-    await authService.apiCall(
-      `/api/fanfic/downloads/${encodeURIComponent(download.id)}/failure`,
-      "POST",
-      { reason, deleted_from_ao3: deleted },
-    );
+  private async getJob(): Promise<Job | null> {
+    return (await localExtStorage.getItem(JOB_KEY)) as Job | null;
   }
 
   private async pause(ms: number): Promise<void> {
