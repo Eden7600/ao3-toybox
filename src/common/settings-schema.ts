@@ -28,6 +28,8 @@ export type Settings = {
   connectToServer: boolean;
   serverUrl: string; // Base URL of a user-provided sync server; empty means none
   apiToken: string;
+  archiveDownloads: boolean; // Fetch EPUBs the server wants while the reader is on AO3
+  archiveTagChecks: boolean; // Look up tags the server wants checked, when no downloads wait
   trackVisitedWorks: boolean; // Record visits and chapter progress for works you read
   showSubscriptionStatus: boolean; // Show subscription/visit status badges on work listings
   showChapterProgress: boolean; // Show reading progress + reset control on work pages
@@ -119,6 +121,8 @@ export const defaultSettings: Settings = {
   connectToServer: false,
   serverUrl: "",
   apiToken: "",
+  archiveDownloads: false,
+  archiveTagChecks: false,
   trackVisitedWorks: true,
   showSubscriptionStatus: true,
   showChapterProgress: true,

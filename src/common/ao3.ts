@@ -146,3 +146,10 @@ export function scrapeCurrentChapter(): number | null {
   // Multi-chapter main work page with no readable chapter marker
   return null;
 }
+
+/** An AO3 date ("03 Dec 2026") at midnight UTC, so it stays that date. */
+export function parseAo3Date(text: string | null | undefined): Date | null {
+  const date = new Date(`${text?.trim() ?? ""} UTC`);
+
+  return Number.isNaN(date.getTime()) ? null : date;
+}

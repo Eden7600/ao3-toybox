@@ -16,7 +16,11 @@ import { ContentScript } from "../content-script";
  */
 export default class TagPageReporter extends ContentScript {
   getEnabled(): boolean {
-    if (!this.settings.enableTagHighlighter) {
+    // Tag checks also read pages that had to be opened in a tab
+    if (
+      !this.settings.enableTagHighlighter &&
+      !this.settings.archiveTagChecks
+    ) {
       return false;
     }
 

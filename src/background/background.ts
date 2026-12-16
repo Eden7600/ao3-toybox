@@ -1,4 +1,6 @@
+import { serverFeaturesEnabled } from "@src/common/build-env";
 import { messaging } from "@src/common/messaging";
+import { ArchiveHandler } from "./handlers/archive-handler";
 import { CommonTagHandler } from "./handlers/common-tag-handler";
 import { RegexTagHandler } from "./handlers/regex-tag-handler";
 import { SubscriptionHandler } from "./handlers/subscription-handler";
@@ -64,6 +66,24 @@ messaging.onMessage("reportTagPageParse", async (message) => {
   const sender = message.sender as unknown as { tab?: { id?: number } };
   tagEnrichmentHandler.reportParse(sender.tab?.id, message.data);
 });
+
+// Archive Handlers
+if (serverFeaturesEnabled) {
+  const archiveHandler = new ArchiveHandler(tagEnrichmentHandler);
+
+  messaging.onMessage("archiveTick", async () => {
+    return archiveHandler.tick();
+  });
+
+  messaging.onMessage("archiveCheckPassed", async (message) => {
+    const sender = message.sender as unknown as { tab?: { id?: number } };
+    tagEnrichmentHandler.reportLoaded(sender.tab?.id);
+  });
+
+  messaging.onMessage("submitArchiveTag", async (message) => {
+    return archiveHandler.submitTag(message.data.tag, message.data.page);
+  });
+}
 
 // Regex Tag Handlers
 messaging.onMessage("fetchRegexTag", async (message) => {

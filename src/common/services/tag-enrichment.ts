@@ -1,3 +1,4 @@
+import type { TagPageOutcome } from "@src/common/archive";
 import { Logger } from "@src/common/logger";
 import { messaging } from "@src/common/messaging";
 import {
@@ -5,17 +6,22 @@ import {
   classifyTagPageResponse,
   type TagEnrichment,
 } from "@src/common/tag-enrichment";
-import { parseTagPage, type ParsedTagPage } from "@src/common/tag-page";
+import { parseTagPage } from "@src/common/tag-page";
 
 const logger = new Logger("TagEnrichment");
 
 const inFlight = new Map<string, Promise<TagEnrichment | null>>();
 
-type AcquireResult = ParsedTagPage | "challenge" | null;
+type AcquireResult = TagPageOutcome | "challenge";
 
 async function fetchTagPage(url: string): Promise<AcquireResult> {
   try {
     const response = await fetch(url, { credentials: "include" });
+
+    if (response.status === 404) {
+      return "missing";
+    }
+
     const body = await response.text();
     const doc = new DOMParser().parseFromString(body, "text/html");
     const parsed = parseTagPage(doc);
@@ -40,7 +46,7 @@ async function fetchTagPage(url: string): Promise<AcquireResult> {
   }
 }
 
-async function acquireTagPage(url: string): Promise<ParsedTagPage | null> {
+export async function acquireTagPage(url: string): Promise<TagPageOutcome> {
   const fetched = await fetchTagPage(url);
 
   if (fetched !== "challenge") {
@@ -82,7 +88,7 @@ export function enrichTag(
   const run = (async (): Promise<TagEnrichment | null> => {
     let parsed = await acquireTagPage(toAbsoluteTagUrl(tagPath));
 
-    if (!parsed) {
+    if (!parsed || parsed === "missing") {
       return null;
     }
 
@@ -91,7 +97,7 @@ export function enrichTag(
         toAbsoluteTagUrl(parsed.synonymOf.url),
       );
 
-      if (!canonical) {
+      if (!canonical || canonical === "missing") {
         // We at least know the canonical name — link the saved name to it.
         return {
           canonicalName: parsed.synonymOf.name,

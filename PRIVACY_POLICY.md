@@ -19,6 +19,10 @@ To provide its features, AO3 Toybox saves the following on your device, in your 
 
 All of this data stays on your device. None of it is uploaded, synced to a remote server, or otherwise sent anywhere.
 
+### Builds with server features
+
+The builds published in browser stores and on the releases page have no server features, and everything above applies to them. If you build the extension yourself with server features enabled, and enter the address and token of a server you chose, it sends that server your reading history and details of the works and tags you see on AO3. If you also turn on archiving, it downloads the works and tag pages that server asks for with your AO3 login and sends it those files. Nothing is sent anywhere until you configure a server, and never to the developer.
+
 ## What the extension does NOT do
 
 - It does **not** collect or transmit any personal or usage data to the developer or anyone else.

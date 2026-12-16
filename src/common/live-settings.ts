@@ -51,9 +51,16 @@ export const LIVE_CONTENT_SETTING_KEYS = [
   "progressBarClickToSeek",
 ] as const satisfies ReadonlyArray<keyof Settings>;
 
+/** Settings the background reads on every use, so open tabs don't care. */
+const BACKGROUND_SETTING_KEYS = [
+  "archiveDownloads",
+  "archiveTagChecks",
+] as const satisfies ReadonlyArray<keyof Settings>;
+
 export const LIVE_SETTING_KEYS = [
   ...THEME_SETTING_KEYS,
   ...LIVE_CONTENT_SETTING_KEYS,
+  ...BACKGROUND_SETTING_KEYS,
 ] as const satisfies ReadonlyArray<keyof Settings>;
 
 /** True when every key in the patch hot-applies without a tab reload. */

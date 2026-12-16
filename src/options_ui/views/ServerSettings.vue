@@ -138,6 +138,20 @@ const onTestConnection = async () => {
           Current: {{ tokenPreview }}
         </p>
       </div>
+
+      <SettingsToggle
+        v-model="localSettings.archiveDownloads"
+        :disabled="!localSettings.connectToServer"
+        label="Archive Downloads"
+        description="While an AO3 tab is open in front of you, fetch the EPUBs your server is waiting for with your AO3 login and send them to it, at most one a minute. The token needs the fanfic:scraper scope"
+      />
+
+      <SettingsToggle
+        v-model="localSettings.archiveTagChecks"
+        :disabled="!localSettings.connectToServer"
+        label="Archive Tag Checks"
+        description="When no downloads are waiting, look up the tags your server wants checked, at the same pace"
+      />
     </div>
   </div>
 </template>

@@ -26,8 +26,11 @@ function getTabsApi(): TabsApi {
   ) as TabsApi;
 }
 
+/** "loaded": the page itself arrived, for callers that only need that. */
+type TabResult = ParsedTagPage | "loaded" | null;
+
 type PendingParse = {
-  resolve: (parsed: ParsedTagPage | null) => void;
+  resolve: (result: TabResult) => void;
   timer: ReturnType<typeof setTimeout>;
 };
 
@@ -49,11 +52,20 @@ export class TagEnrichmentHandler {
   }
 
   async enrichViaTab(url: string): Promise<ParsedTagPage | null> {
-    const run = this.queue.then(async () => this.openAndAwaitParse(url));
-    // Serialize: the next request starts only after this one settles.
-    this.queue = run.catch(() => null);
+    const result = await this.enqueue(url);
 
-    return run;
+    return result === "loaded" ? null : result;
+  }
+
+  /** Opens a page so the browser can pass Cloudflare's check for it. */
+  async loadInTab(url: string): Promise<boolean> {
+    return (await this.enqueue(url)) === "loaded";
+  }
+
+  reportLoaded(tabId: number | undefined): void {
+    if (tabId !== undefined) {
+      this.settle(tabId, "loaded");
+    }
   }
 
   reportParse(tabId: number | undefined, parsed: ParsedTagPage): void {
@@ -64,7 +76,15 @@ export class TagEnrichmentHandler {
     this.settle(tabId, parsed);
   }
 
-  private async openAndAwaitParse(url: string): Promise<ParsedTagPage | null> {
+  private async enqueue(url: string): Promise<TabResult> {
+    const run = this.queue.then(async () => this.openAndAwaitParse(url));
+    // Serialize: the next request starts only after this one settles.
+    this.queue = run.catch(() => null);
+
+    return run;
+  }
+
+  private async openAndAwaitParse(url: string): Promise<TabResult> {
     const tabs = getTabsApi();
     let tabId: number | undefined;
 
@@ -86,7 +106,7 @@ export class TagEnrichmentHandler {
     logger.log("Opened enrichment tab", openedTabId, url);
 
     try {
-      return await new Promise<ParsedTagPage | null>((resolve) => {
+      return await new Promise<TabResult>((resolve) => {
         const timer = setTimeout(() => {
           logger.warn("Enrichment tab timed out", openedTabId);
           this.settle(openedTabId, null);
@@ -102,7 +122,7 @@ export class TagEnrichmentHandler {
     }
   }
 
-  private settle(tabId: number, parsed: ParsedTagPage | null): void {
+  private settle(tabId: number, result: TabResult): void {
     const pending = this.pendingByTabId.get(tabId);
 
     if (!pending) {
@@ -111,6 +131,6 @@ export class TagEnrichmentHandler {
 
     this.pendingByTabId.delete(tabId);
     clearTimeout(pending.timer);
-    pending.resolve(parsed);
+    pending.resolve(result);
   }
 }
