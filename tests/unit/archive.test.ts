@@ -1,6 +1,7 @@
 import {
   archiveTagPath,
   classifyEpubResponse,
+  isPageOfDownload,
   retryAfterMs,
   toAliasCheckResult,
 } from "@src/common/archive";
@@ -52,6 +53,29 @@ it("reads Retry-After seconds", () => {
   expect(retryAfterMs("120")).toBe(120_000);
   expect(retryAfterMs(null)).toBe(0);
   expect(retryAfterMs("Wed, 16 Dec 2026 00:00:00 GMT")).toBe(0);
+});
+
+it("ties a page to the work it belongs to", () => {
+  const download = { id: "x", work_id: 12 };
+  const ao3 = "https://archiveofourown.org";
+
+  for (const url of [
+    `${ao3}/works/12?view_adult=true`,
+    `${ao3}/works/12/chapters/3`,
+    `https://download.archiveofourown.org/downloads/12/A%20Title.epub?updated_at=1`,
+  ]) {
+    expect(isPageOfDownload(url, download)).toBe(true);
+  }
+
+  for (const url of [
+    `${ao3}/works/123`,
+    `${ao3}/downloads/13/A.epub`,
+    `${ao3}/users/login`,
+    "https://example.com/works/12",
+    undefined,
+  ]) {
+    expect(isPageOfDownload(url, download)).toBe(false);
+  }
 });
 
 describe("archiveTagPath", () => {

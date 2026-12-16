@@ -1,16 +1,18 @@
 import {
   archiveTagPath,
+  isPageOfDownload,
   toAliasCheckResult,
   type ArchiveDownload,
   type ArchiveOutcome,
   type ArchiveTag,
+  type TabDownload,
   type TagPageOutcome,
 } from "@src/common/archive";
 import { AO3_CANONICAL_DOMAIN } from "@src/common/ao3";
 import { Logger } from "@src/common/logger";
 import { authService } from "@src/common/services/auth-service";
-import { getAllSettings } from "@src/common/settings";
-import { localExtStorage } from "@webext-core/storage";
+import { getAllSettings, type Settings } from "@src/common/settings";
+import { localExtStorage, sessionExtStorage } from "@webext-core/storage";
 
 const logger = new Logger("BG-Archive");
 
@@ -27,7 +29,22 @@ const JOB_KEY = "archiveJob";
 const CHECK_NEEDED_TITLE =
   "AO3 wants to check you're human: open the AO3 tab that archiving left in the background";
 
-type Job = { tabId: number; startedAt: number; download: ArchiveDownload };
+type Job = {
+  tabId: number;
+  startedAt: number;
+  serverUrl: string; // Where the download came from, and the only place it may go
+  download: ArchiveDownload;
+};
+
+/** Whether the reader still wants a download and the server still expects it. */
+function isWanted(job: Job, settings: Settings): boolean {
+  return (
+    settings.connectToServer &&
+    settings.archiveDownloads &&
+    settings.serverUrl === job.serverUrl &&
+    Date.now() - job.startedAt < JOB_MAX_AGE_MS
+  );
+}
 
 // Only firefox-webext-browser is in the tsconfig type roots (see
 // tag-enrichment-handler); both browsers have the same promise-based APIs.
@@ -117,9 +134,9 @@ export class ArchiveHandler {
       const nextAt = Number(await localExtStorage.getItem(NEXT_AT_KEY));
 
       if (
+        (await this.jobInProgress(settings)) ||
         !settings.connectToServer ||
-        Date.now() < nextAt ||
-        (await this.jobInProgress())
+        Date.now() < nextAt
       ) {
         return null;
       }
@@ -127,7 +144,7 @@ export class ArchiveHandler {
       if (settings.archiveDownloads) {
         await this.pause(INTERVAL_MS);
 
-        if (await this.startDownload()) {
+        if (await this.startDownload(settings)) {
           return null;
         }
       }
@@ -178,13 +195,41 @@ export class ArchiveHandler {
     });
   }
 
-  /** The download a tab was opened for, if any. */
+  /**
+   * The download a tab was opened for, if any. Asked again before every
+   * transfer, because a check can keep a tab waiting for a long time.
+   */
   async downloadFor(
     tabId: number | undefined,
-  ): Promise<ArchiveDownload | null> {
+    page: { url: string; redirected: boolean },
+  ): Promise<TabDownload> {
     const job = await this.getJob();
 
-    return job && job.tabId === tabId ? job.download : null;
+    if (!job || job.tabId !== tabId) {
+      return null;
+    }
+
+    // AO3 sends hidden works to its login or home page. Anything else is the
+    // reader using the tab for something else: it's theirs now.
+    const sentAway =
+      page.redirected &&
+      ["/", "/users/login"].includes(new URL(page.url).pathname);
+
+    if (!isPageOfDownload(page.url, job.download) && !sentAway) {
+      await this.forget();
+      await this.pause(BACKOFF_MS);
+
+      return null;
+    }
+
+    if (!isWanted(job, await getAllSettings())) {
+      await this.forget();
+      await api().tabs.remove(job.tabId);
+
+      return "cancelled";
+    }
+
+    return job.download;
   }
 
   /** What became of the download in a tab. */
@@ -209,8 +254,7 @@ export class ArchiveHandler {
       await this.pause(Math.max(BACKOFF_MS, outcome.retryAfterMs ?? 0));
     }
 
-    // Cleared first, so closing the tab isn't taken for the reader doing it
-    await localExtStorage.removeItem(JOB_KEY);
+    await this.forget();
     await api().tabs.remove(job.tabId);
 
     if (outcome.kind === "missing" || outcome.kind === "unavailable") {
@@ -226,7 +270,7 @@ export class ArchiveHandler {
   }
 
   /** Returns false when the server has nothing to download. */
-  private async startDownload(): Promise<boolean> {
+  private async startDownload(settings: Settings): Promise<boolean> {
     const { download } = await authService.apiCall<{
       download: ArchiveDownload | null;
     }>("/api/fanfic/downloads/next?via=extension");
@@ -243,9 +287,10 @@ export class ArchiveHandler {
       return true;
     }
 
-    await localExtStorage.setItem(JOB_KEY, {
+    await sessionExtStorage.setItem(JOB_KEY, {
       tabId: tab.id,
       startedAt: Date.now(),
+      serverUrl: settings.serverUrl,
       download,
     } satisfies Job);
     await api().tabs.update(tab.id, {
@@ -255,29 +300,28 @@ export class ArchiveHandler {
     return true;
   }
 
-  private async jobInProgress(): Promise<boolean> {
+  private async jobInProgress(settings: Settings): Promise<boolean> {
     const job = await this.getJob();
 
     if (!job) {
       return false;
     }
 
-    // A browser restart leaves the job behind without its tab
-    const open = await api()
+    const tab = await api()
       .tabs.get(job.tabId)
-      .then(
-        () => true,
-        () => false,
-      );
+      .catch(() => null);
+    // Never close a tab that the reader has since used for something else
+    const ours =
+      tab !== null &&
+      (tab.status === "loading" || isPageOfDownload(tab.url, job.download));
 
-    if (open && Date.now() - job.startedAt < JOB_MAX_AGE_MS) {
+    if (ours && isWanted(job, settings)) {
       return true;
     }
 
-    await localExtStorage.removeItem(JOB_KEY);
-    await showCheckNeeded(false);
+    await this.forget();
 
-    if (open) {
+    if (ours) {
       await api().tabs.remove(job.tabId);
     }
 
@@ -287,14 +331,20 @@ export class ArchiveHandler {
   /** The reader closed the tab: leave them alone for a while. */
   private async tabClosed(tabId: number): Promise<void> {
     if ((await this.getJob())?.tabId === tabId) {
-      await localExtStorage.removeItem(JOB_KEY);
-      await showCheckNeeded(false);
+      await this.forget();
       await this.pause(BACKOFF_MS);
     }
   }
 
+  // Session storage: tab ids mean nothing after a browser restart
   private async getJob(): Promise<Job | null> {
-    return (await localExtStorage.getItem(JOB_KEY)) as Job | null;
+    return (await sessionExtStorage.getItem(JOB_KEY)) as Job | null;
+  }
+
+  /** Before closing the tab, so that isn't taken for the reader doing it. */
+  private async forget(): Promise<void> {
+    await sessionExtStorage.removeItem(JOB_KEY);
+    await showCheckNeeded(false);
   }
 
   private async pause(ms: number): Promise<void> {

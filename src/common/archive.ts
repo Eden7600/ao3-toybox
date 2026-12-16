@@ -1,4 +1,4 @@
-import { AO3_CANONICAL_DOMAIN } from "@src/common/ao3";
+import { AO3_CANONICAL_DOMAIN, isAo3Url } from "@src/common/ao3";
 import type { ParsedTagPage, ParsedTagRef } from "@src/common/tag-page";
 import { TagAliasStatus, TagType } from "@src/types/tags";
 
@@ -16,6 +16,29 @@ export type ArchiveTag = {
 
 /** An EPUB the server wants. */
 export type ArchiveDownload = { id: string; work_id: number | string };
+
+/**
+ * Whether a page belongs to a work's download: its own page or EPUB, also
+ * while AO3 shows a check there. Judged by path, for any of AO3's hosts.
+ */
+export function isPageOfDownload(
+  url: string | undefined,
+  download: ArchiveDownload,
+): boolean {
+  if (!url || !isAo3Url(url)) {
+    return false;
+  }
+
+  const [, kind, id] = new URL(url).pathname.split("/");
+
+  return (
+    (kind === "works" || kind === "downloads") &&
+    id === String(download.work_id)
+  );
+}
+
+/** "cancelled" is a tab archiving opened for a download no longer wanted. */
+export type TabDownload = ArchiveDownload | "cancelled" | null;
 
 /** What became of a download; "challenge" leaves its tab to the reader. */
 export type ArchiveOutcome =

@@ -10,8 +10,7 @@ import {
   type Settings,
   type StoredSettings,
 } from "@src/common/settings";
-import { messaging } from "@src/common/messaging";
-import { runArchiveDownload } from "./archive-download";
+import { getTabDownload, runArchiveDownload } from "./archive-download";
 import { ContentScript, type ContentScriptModule } from "./content-script";
 import { ContentScriptManager } from "./content-script-manager";
 
@@ -38,19 +37,15 @@ async function start(): Promise<void> {
     const settings = await getAllSettings();
     logger.log("Loaded settings", settings);
 
-    // A tab that archiving opened must not count as reading the work
-    if (
-      serverFeaturesEnabled &&
-      settings.connectToServer &&
-      settings.archiveDownloads
-    ) {
-      const download = await messaging.sendMessage(
-        "archiveDownloadForTab",
-        undefined,
-      );
+    // A tab that archiving opened must not count as reading the work, also
+    // when archiving has been switched off since
+    if (serverFeaturesEnabled) {
+      const download = await getTabDownload();
 
       if (download) {
-        await runArchiveDownload(download);
+        if (download !== "cancelled") {
+          await runArchiveDownload(download);
+        }
 
         return;
       }

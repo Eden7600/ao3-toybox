@@ -1,8 +1,10 @@
 import {
   classifyEpubResponse,
+  isPageOfDownload,
   retryAfterMs,
   type ArchiveDownload,
   type ArchiveOutcome,
+  type TabDownload,
 } from "@src/common/archive";
 import { Logger } from "@src/common/logger";
 import { messaging } from "@src/common/messaging";
@@ -15,6 +17,23 @@ const CHECK_POLL_MS = 10_000;
 
 const report = async (outcome: ArchiveOutcome) =>
   messaging.sendMessage("archiveOutcome", outcome);
+
+const navigationEntry = () =>
+  performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+
+/** The download this tab was opened for, while it's still wanted. */
+export async function getTabDownload(): Promise<TabDownload> {
+  return messaging.sendMessage("archiveDownloadForTab", {
+    url: window.location.href,
+    redirected: navigationEntry().redirectCount > 0,
+  });
+}
+
+async function isStillWanted(download: ArchiveDownload): Promise<boolean> {
+  const current = await getTabDownload();
+
+  return current !== "cancelled" && current?.id === download.id;
+}
 
 /**
  * Runs instead of the other content scripts in the background tab that
@@ -36,9 +55,7 @@ export async function runArchiveDownload(
 }
 
 async function downloadFromWorkPage(download: ArchiveDownload): Promise<void> {
-  const [navigation] = performance.getEntriesByType(
-    "navigation",
-  ) as PerformanceNavigationTiming[];
+  const navigation = navigationEntry();
 
   // The check replaces the page; once the reader passes it, the work's page
   // loads and this runs again.
@@ -65,7 +82,7 @@ async function downloadFromWorkPage(download: ArchiveDownload): Promise<void> {
     'li.download a[href*=".epub"]',
   );
 
-  if (!link) {
+  if (!link || !isPageOfDownload(link.href, download)) {
     await report({
       kind: "unavailable",
       reason: "AO3 shows no EPUB link (logged out, or a hidden work?)",
@@ -97,8 +114,10 @@ async function waitForDownloadCheck(download: ArchiveDownload): Promise<void> {
           clearInterval(timer);
         }
       })
-      .catch((error: unknown) => {
+      .catch(async (error: unknown) => {
         logger.error("Archive download failed:", error);
+        clearInterval(timer);
+        await report({ kind: "wait" });
       })
       .finally(() => {
         busy = false;
@@ -108,6 +127,10 @@ async function waitForDownloadCheck(download: ArchiveDownload): Promise<void> {
 
 /** Fetches and uploads the EPUB, and reports every outcome but a challenge. */
 async function fetchEpub(url: string, download: ArchiveDownload) {
+  if (!(await isStillWanted(download))) {
+    return "cancelled";
+  }
+
   const response = await fetch(url, { credentials: "include" });
   const verdict = classifyEpubResponse(response);
 
@@ -152,6 +175,11 @@ async function upload(
   const form = new FormData();
   form.append("file", await epub.blob(), filename);
   form.append("filename", filename);
+
+  // Reading the file can take a while
+  if (!(await isStillWanted(download))) {
+    return;
+  }
 
   const response = await authService.authenticatedFetch(
     await authService.apiUrl(

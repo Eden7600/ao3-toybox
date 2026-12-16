@@ -79,7 +79,7 @@ if (serverFeaturesEnabled) {
     (message.sender as { tab?: { id?: number } }).tab?.id;
 
   messaging.onMessage("archiveDownloadForTab", async (message) => {
-    return archiveHandler.downloadFor(senderTabId(message));
+    return archiveHandler.downloadFor(senderTabId(message), message.data);
   });
 
   messaging.onMessage("archiveOutcome", async (message) => {

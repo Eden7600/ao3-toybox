@@ -2,9 +2,9 @@ import type { CommonTagResponse } from "@src/background/handlers/common-tag-hand
 import type { RegexTagResponse } from "@src/background/handlers/regex-tag-handler";
 import { defineExtensionMessaging } from "@webext-core/messaging";
 import type {
-  ArchiveDownload,
   ArchiveOutcome,
   ArchiveTag,
+  TabDownload,
   TagPageOutcome,
 } from "./archive";
 import type { CommonTag } from "./models/CommonTag";
@@ -27,7 +27,10 @@ interface ProtocolMap {
 
   // Archiving through the connected server
   archiveTick(): Promise<ArchiveTag | null>;
-  archiveDownloadForTab(): Promise<ArchiveDownload | null>;
+  archiveDownloadForTab(input: {
+    url: string;
+    redirected: boolean;
+  }): Promise<TabDownload>;
   archiveOutcome(input: ArchiveOutcome): Promise<void>;
   submitArchiveTag(input: {
     tag: ArchiveTag;
