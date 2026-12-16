@@ -1,3 +1,4 @@
+import { serverFeaturesEnabled } from "@src/common/build-env";
 import { messaging } from "@src/common/messaging";
 import { ArchiveHandler } from "./handlers/archive-handler";
 import { CommonTagHandler } from "./handlers/common-tag-handler";
@@ -11,7 +12,6 @@ const regexTagHandler = new RegexTagHandler();
 const subscriptionHandler = new SubscriptionHandler();
 const tagEnrichmentHandler = new TagEnrichmentHandler();
 const workStatusHandler = new WorkStatusHandler();
-const archiveHandler = new ArchiveHandler(tagEnrichmentHandler);
 
 // Local work status (local mode only)
 messaging.onMessage("getLocalWorkStatuses", async (message) => {
@@ -68,18 +68,22 @@ messaging.onMessage("reportTagPageParse", async (message) => {
 });
 
 // Archive Handlers
-messaging.onMessage("archiveTick", async () => {
-  return archiveHandler.tick();
-});
+if (serverFeaturesEnabled) {
+  const archiveHandler = new ArchiveHandler(tagEnrichmentHandler);
 
-messaging.onMessage("archiveCheckPassed", async (message) => {
-  const sender = message.sender as unknown as { tab?: { id?: number } };
-  tagEnrichmentHandler.reportLoaded(sender.tab?.id);
-});
+  messaging.onMessage("archiveTick", async () => {
+    return archiveHandler.tick();
+  });
 
-messaging.onMessage("submitArchiveTag", async (message) => {
-  return archiveHandler.submitTag(message.data.tag, message.data.page);
-});
+  messaging.onMessage("archiveCheckPassed", async (message) => {
+    const sender = message.sender as unknown as { tab?: { id?: number } };
+    tagEnrichmentHandler.reportLoaded(sender.tab?.id);
+  });
+
+  messaging.onMessage("submitArchiveTag", async (message) => {
+    return archiveHandler.submitTag(message.data.tag, message.data.page);
+  });
+}
 
 // Regex Tag Handlers
 messaging.onMessage("fetchRegexTag", async (message) => {

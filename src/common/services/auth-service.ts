@@ -50,7 +50,7 @@ export class AuthService {
     return `${serverUrl}${path}`;
   }
 
-  private async apiCall<T>(
+  async apiCall<T>(
     endpoint: string,
     method = "GET",
     body?: Record<string, unknown>,
@@ -65,6 +65,7 @@ export class AuthService {
       const requestOptions: RequestInit = {
         method,
         headers: {
+          Accept: "application/json",
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },

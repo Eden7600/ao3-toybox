@@ -61,6 +61,10 @@ export class ArchiveHandler {
       const enabled = settings.archiveDownloads || settings.archiveTagChecks;
       const nextAt = Number(await localExtStorage.getItem(NEXT_AT_KEY));
 
+      if (!settings.archiveDownloads) {
+        await showCheckNeeded(false);
+      }
+
       if (!settings.connectToServer || !enabled || Date.now() < nextAt) {
         return null;
       }
@@ -75,7 +79,7 @@ export class ArchiveHandler {
         return null;
       }
 
-      const { tag } = await this.api<{ tag: ArchiveTag | null }>(
+      const { tag } = await authService.apiCall<{ tag: ArchiveTag | null }>(
         "/api/fanfic/tags/next-for-alias-check",
       );
 
@@ -93,7 +97,7 @@ export class ArchiveHandler {
     const endpoint = `/api/fanfic/tags/${encodeURIComponent(tag.id)}`;
 
     if (page === "missing") {
-      await this.api(`${endpoint}/alias-check-failure`, {
+      await authService.apiCall(`${endpoint}/alias-check-failure`, "POST", {
         reason: "AO3 has no such tag",
       });
 
@@ -110,7 +114,7 @@ export class ArchiveHandler {
       return;
     }
 
-    await this.api(`${endpoint}/alias-check-result`, {
+    await authService.apiCall(`${endpoint}/alias-check-result`, "POST", {
       ...result,
       lock_owner: tag.lock_owner,
     });
@@ -118,9 +122,9 @@ export class ArchiveHandler {
 
   /** Returns false when the server has nothing to download. */
   private async downloadNext(): Promise<boolean> {
-    const { download } = await this.api<{ download: DownloadJob | null }>(
-      "/api/fanfic/downloads/next?via=extension",
-    );
+    const { download } = await authService.apiCall<{
+      download: DownloadJob | null;
+    }>("/api/fanfic/downloads/next?via=extension");
 
     if (!download) {
       return false;
@@ -195,37 +199,14 @@ export class ArchiveHandler {
     reason: string,
     deleted: boolean,
   ): Promise<void> {
-    await this.api(
+    await authService.apiCall(
       `/api/fanfic/downloads/${encodeURIComponent(download.id)}/failure`,
+      "POST",
       { reason, deleted_from_ao3: deleted },
     );
   }
 
   private async pause(ms: number): Promise<void> {
     await localExtStorage.setItem(NEXT_AT_KEY, Date.now() + ms);
-  }
-
-  /** GET, or POST when there is a body. */
-  private async api<T>(
-    path: string,
-    body?: Record<string, unknown>,
-  ): Promise<T> {
-    const response = await authService.authenticatedFetch(
-      await authService.apiUrl(path),
-      {
-        method: body ? "POST" : "GET",
-        headers: {
-          Accept: "application/json",
-          "Content-Type": "application/json",
-        },
-        ...(body && { body: JSON.stringify(body) }),
-      },
-    );
-
-    if (!response.ok) {
-      throw new Error(`${path} answered ${String(response.status)}`);
-    }
-
-    return (await response.json()) as T;
   }
 }

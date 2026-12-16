@@ -34,13 +34,13 @@ export default class ArchiveTicker extends ContentScript {
     tick();
   }
 
-  /** The background's Cloudflare check tab: anything but a 403 is AO3 itself. */
+  /** The background's Cloudflare check tab: a 404 is AO3 itself answering. */
   private async reportCheckPassed(): Promise<void> {
     const [navigation] = performance.getEntriesByType(
       "navigation",
     ) as PerformanceNavigationTiming[];
 
-    if (navigation.responseStatus !== 403) {
+    if (navigation.responseStatus === 404) {
       await messaging.sendMessage("archiveCheckPassed", undefined);
     }
   }

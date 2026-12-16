@@ -1,3 +1,4 @@
+import { AO3_CANONICAL_DOMAIN } from "@src/common/ao3";
 import type { ParsedTagPage, ParsedTagRef } from "@src/common/tag-page";
 import { TagAliasStatus, TagType } from "@src/types/tags";
 
@@ -77,8 +78,16 @@ const TAG_PATH_ESCAPES: Record<string, string> = {
 
 /** The path of a tag's page. Never leaves /tags/, whatever the server sent. */
 export function archiveTagPath(tag: Pick<ArchiveTag, "name" | "url">): string {
-  if (tag.url && /^\/tags\/[^/]+(?:\/works)?$/.test(tag.url)) {
-    return tag.url.replace(/\/works$/, "");
+  const base = `https://${AO3_CANONICAL_DOMAIN}`;
+
+  if (tag.url && URL.canParse(tag.url, base)) {
+    // Resolved first, so "/tags/../users" is judged by where it leads
+    const url = new URL(tag.url, base);
+    const path = url.origin === base ? url.pathname : "";
+
+    if (/^\/tags\/[^/]+(?:\/works)?$/.test(path)) {
+      return path.replace(/\/works$/, "");
+    }
   }
 
   const escaped = tag.name.replace(

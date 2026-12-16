@@ -35,6 +35,7 @@ describe("classifyEpubResponse", () => {
 
   it("recognizes a Cloudflare challenge whatever the status", () => {
     expect(verdict(403, { "cf-mitigated": "challenge" })).toBe("challenge");
+    expect(verdict(404, { "cf-mitigated": "challenge" })).toBe("challenge");
   });
 
   it("tells AO3's redirects from a waiting room at the same address", () => {
@@ -70,7 +71,15 @@ describe("archiveTagPath", () => {
     expect(archiveTagPath({ name: "a", url: "//evil.example/tags/a" })).toBe(
       "/tags/a",
     );
-    expect(archiveTagPath({ name: "a", url: "/users/logout" })).toBe("/tags/a");
+
+    for (const url of [
+      "/users/logout",
+      "/tags/..",
+      "/tags/..\\users",
+      "/tags/%2e%2e/users",
+    ]) {
+      expect(archiveTagPath({ name: "a", url })).toBe("/tags/a");
+    }
   });
 });
 
@@ -118,6 +127,15 @@ describe("toAliasCheckResult", () => {
 
     expect(result?.primaryTag.aliasStatus).toBe("ALIAS");
     expect(result?.mergerTag?.name).toBe("Steve Rogers");
+  });
+
+  it("calls a tag with neither status orphaned", () => {
+    const result = toAliasCheckResult(
+      { ...page, canonical: false },
+      "/tags/Steve",
+    );
+
+    expect(result?.primaryTag.aliasStatus).toBe("ORPHANED");
   });
 
   it("refuses a page with an unknown category", () => {
