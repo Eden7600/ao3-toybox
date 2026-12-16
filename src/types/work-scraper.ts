@@ -9,7 +9,7 @@ export type WorkData = {
   chapterCount: number;
   isComplete: boolean;
   publishedAt: Date;
-  updatedAt: Date;
+  updatedAt: Date | null;
   kudos: number | null;
   hits: number | null;
   bookmarks: number | null;

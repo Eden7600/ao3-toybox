@@ -1,4 +1,5 @@
 import { serverFeaturesEnabled } from "@src/common/build-env";
+import { parseAo3Date } from "@src/common/ao3";
 import { cleanTagUrl } from "@src/common/clean-urls";
 import { markdownService } from "@src/common/markdown";
 import {
@@ -152,7 +153,7 @@ export default class WorkListingObserver extends ContentScript {
       ...stats,
       tags,
       publishedAt,
-      updatedAt: new Date(), // Current time as update time
+      updatedAt: parseAo3Date(dateText),
     };
   }
 

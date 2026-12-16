@@ -3,6 +3,7 @@ import {
   extractWorkIdFromUrl,
   isAo3Url,
   isWorkPage,
+  parseAo3Date,
   scrapeCurrentChapter,
 } from "@src/common/ao3";
 import type { DetachedWindowAPI } from "happy-dom";
@@ -172,5 +173,18 @@ describe("scrapeCurrentChapter", () => {
     setUrl("https://archiveofourown.org/works/12345");
 
     expect(scrapeCurrentChapter()).toBeNull();
+  });
+});
+
+describe("parseAo3Date", () => {
+  it("keeps AO3's calendar date, whatever the local timezone", () => {
+    expect(parseAo3Date(" 03 Dec 2026\n")?.toISOString()).toBe(
+      "2026-12-03T00:00:00.000Z",
+    );
+  });
+
+  it("returns null instead of guessing", () => {
+    expect(parseAo3Date(undefined)).toBeNull();
+    expect(parseAo3Date("3 days ago")).toBeNull();
   });
 });
