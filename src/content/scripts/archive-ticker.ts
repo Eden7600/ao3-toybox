@@ -16,12 +16,6 @@ export default class ArchiveTicker extends ContentScript {
   }
 
   async onPostProcess(): Promise<void> {
-    if (window.location.pathname.startsWith("/downloads/")) {
-      await this.reportCheckPassed();
-
-      return;
-    }
-
     const tick = () => {
       if (document.visibilityState === "visible") {
         this.tick().catch((error: unknown) => {
@@ -32,17 +26,6 @@ export default class ArchiveTicker extends ContentScript {
 
     setInterval(tick, TICK_MS);
     tick();
-  }
-
-  /** The background's Cloudflare check tab: a 404 is AO3 itself answering. */
-  private async reportCheckPassed(): Promise<void> {
-    const [navigation] = performance.getEntriesByType(
-      "navigation",
-    ) as PerformanceNavigationTiming[];
-
-    if (navigation.responseStatus === 404) {
-      await messaging.sendMessage("archiveCheckPassed", undefined);
-    }
   }
 
   private async tick(): Promise<void> {

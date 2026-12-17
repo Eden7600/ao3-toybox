@@ -1,6 +1,7 @@
 import { Logger } from "@src/common/logger";
 const logger = new Logger("CTS-Root");
 
+import { serverFeaturesEnabled } from "@src/common/build-env";
 import type { Browser } from "@src/common/constants";
 import { sameLiveContentSettings } from "@src/common/live-settings";
 import {
@@ -9,6 +10,7 @@ import {
   type Settings,
   type StoredSettings,
 } from "@src/common/settings";
+import { getTabDownload, runArchiveDownload } from "./archive-download";
 import { ContentScript, type ContentScriptModule } from "./content-script";
 import { ContentScriptManager } from "./content-script-manager";
 
@@ -34,6 +36,20 @@ async function start(): Promise<void> {
     // Only load settings once and pass them to all scripts
     const settings = await getAllSettings();
     logger.log("Loaded settings", settings);
+
+    // A tab that archiving opened must not count as reading the work, also
+    // when archiving has been switched off since
+    if (serverFeaturesEnabled) {
+      const download = await getTabDownload();
+
+      if (download) {
+        if (download !== "cancelled") {
+          await runArchiveDownload(download);
+        }
+
+        return;
+      }
+    }
 
     // Pull the browser from the ENV
     const browser = process.env.BROWSER as Browser;
