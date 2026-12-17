@@ -1,6 +1,6 @@
 import {
   archiveTagPath,
-  classifyEpubResponse,
+  classifyDownloadResponse,
   isPageOfDownload,
   retryAfterMs,
   toAliasCheckResult,
@@ -16,14 +16,24 @@ function verdict(
   headers: Record<string, string> = {},
   url = DOWNLOAD,
 ) {
-  return classifyEpubResponse({ status, url, headers: new Headers(headers) });
+  return classifyDownloadResponse({
+    status,
+    url,
+    headers: new Headers(headers),
+  });
 }
 
-describe("classifyEpubResponse", () => {
-  it("accepts an EPUB", () => {
-    expect(verdict(200, { "content-type": "application/epub+zip" })).toBe(
-      "epub",
-    );
+describe("classifyDownloadResponse", () => {
+  it("accepts a file, but not a page", () => {
+    const html = { "content-type": "text/html" };
+
+    expect(
+      verdict(200, {
+        ...html,
+        "content-disposition": 'attachment; filename="A.html"',
+      }),
+    ).toBe("file");
+    expect(verdict(200, html)).toBe("wait");
   });
 
   it("only calls a work missing on 404 and 410", () => {
