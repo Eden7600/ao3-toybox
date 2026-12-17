@@ -103,12 +103,12 @@ async function allowReadingDownloads(): Promise<void> {
 }
 
 /**
- * Fetches what the connected server wants archived: pending EPUB downloads
+ * Fetches what the connected server wants archived: pending downloads
  * first, then tag checks. Driven by ticks from a visible AO3 tab, so it only
  * starts something while the reader is on AO3.
  *
  * A download opens the work's page in a background tab, where the
- * archive-download content script follows AO3's own EPUB link and reports
+ * archive-download content script follows AO3's own download link and reports
  * back. If AO3 wants a human check, the tab stays open for the reader to pass
  * it, and the script carries on from there.
  */

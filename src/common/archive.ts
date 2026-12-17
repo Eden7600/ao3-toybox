@@ -14,11 +14,11 @@ export type ArchiveTag = {
   lock_owner: string;
 };
 
-/** An EPUB the server wants. */
+/** A work the server wants a copy of. */
 export type ArchiveDownload = { id: string; work_id: number | string };
 
 /**
- * Whether a page belongs to a work's download: its own page or EPUB, also
+ * Whether a page belongs to a work's download: its own page or file, also
  * while AO3 shows a check there. Judged by path, for any of AO3's hosts.
  */
 export function isPageOfDownload(
@@ -50,25 +50,25 @@ export type ArchiveOutcome =
 export type TagPageOutcome = ParsedTagPage | "missing" | null;
 
 /**
- * What AO3 answered to an EPUB request.
- * - "epub": the file.
+ * What AO3 answered to a download.
+ * - "file": the work, as EPUB or HTML.
  * - "missing": the work was deleted.
  * - "unavailable": redirected away (a login page, a hidden work).
  * - "challenge": Cloudflare wants a real page load first.
  * - "wait": AO3 is overloaded, rate limiting, or queueing visitors.
  */
-export type EpubVerdict =
-  | "epub"
+export type DownloadVerdict =
+  | "file"
   | "missing"
   | "unavailable"
   | "challenge"
   | "wait";
 
-export function classifyEpubResponse(response: {
+export function classifyDownloadResponse(response: {
   status: number;
   url: string;
   headers: { get(name: string): string | null };
-}): EpubVerdict {
+}): DownloadVerdict {
   if (response.headers.get("cf-mitigated")?.includes("challenge")) {
     return "challenge";
   }
@@ -81,8 +81,12 @@ export function classifyEpubResponse(response: {
     return "wait";
   }
 
-  if (response.headers.get("content-type")?.includes("application/epub")) {
-    return "epub";
+  // An HTML type alone proves nothing: AO3's other pages have it too
+  if (
+    response.headers.get("content-disposition")?.includes("attachment") ||
+    response.headers.get("content-type")?.includes("application/epub")
+  ) {
+    return "file";
   }
 
   // Cloudflare's waiting room also answers 200 with a page, but at the

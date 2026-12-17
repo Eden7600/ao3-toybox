@@ -143,7 +143,7 @@ const onTestConnection = async () => {
         v-model="localSettings.archiveDownloads"
         :disabled="!localSettings.connectToServer"
         label="Archive Downloads"
-        description="While you're on AO3, open the works your server is waiting for in a background tab, at most one a minute, and send it their EPUBs. They show up in your AO3 history. If AO3 asks for a human check, the toolbar icon gets a badge and the tab waits for you. The token needs the fanfic:scraper scope"
+        description="While you're on AO3, open the works your server is waiting for in a background tab, at most one a minute, and send it a copy. They show up in your AO3 history. If AO3 asks for a human check, the toolbar icon gets a badge and the tab waits for you. The token needs the fanfic:scraper scope"
       />
 
       <SettingsToggle

@@ -1,5 +1,5 @@
 import {
-  classifyEpubResponse,
+  classifyDownloadResponse,
   isPageOfDownload,
   retryAfterMs,
   type ArchiveDownload,
@@ -66,7 +66,10 @@ async function downloadFromWorkPage(download: ArchiveDownload): Promise<void> {
   }
 
   if (navigation.responseStatus === 404) {
-    await report({ kind: "missing", reason: "AO3 HTTP 404" });
+    await report({
+      kind: "missing",
+      reason: "AO3 HTTP 404 for the work's page",
+    });
 
     return;
   }
@@ -78,20 +81,21 @@ async function downloadFromWorkPage(download: ArchiveDownload): Promise<void> {
     return;
   }
 
-  const link = document.querySelector<HTMLAnchorElement>(
-    'li.download a[href*=".epub"]',
-  );
+  // AO3 sometimes offers only HTML; the server makes the EPUB from it
+  const link =
+    document.querySelector<HTMLAnchorElement>('li.download a[href*=".epub"]') ??
+    document.querySelector<HTMLAnchorElement>('li.download a[href*=".html"]');
 
   if (!link || !isPageOfDownload(link.href, download)) {
     await report({
       kind: "unavailable",
-      reason: "AO3 shows no EPUB link (logged out, or a hidden work?)",
+      reason: "AO3 shows no download link (logged out, or a hidden work?)",
     });
 
     return;
   }
 
-  if ((await fetchEpub(link.href, download)) === "challenge") {
+  if ((await fetchFile(link.href, download)) === "challenge") {
     // Show the reader the check for the download itself
     window.location.assign(link.href);
   }
@@ -108,7 +112,7 @@ async function waitForDownloadCheck(download: ArchiveDownload): Promise<void> {
     }
 
     busy = true;
-    fetchEpub(window.location.href, download)
+    fetchFile(window.location.href, download)
       .then((verdict) => {
         if (verdict !== "challenge") {
           clearInterval(timer);
@@ -125,23 +129,24 @@ async function waitForDownloadCheck(download: ArchiveDownload): Promise<void> {
   }, CHECK_POLL_MS);
 }
 
-/** Fetches and uploads the EPUB, and reports every outcome but a challenge. */
-async function fetchEpub(url: string, download: ArchiveDownload) {
+/** Fetches and uploads the file, and reports every outcome but a challenge. */
+async function fetchFile(url: string, download: ArchiveDownload) {
   if (!(await isStillWanted(download))) {
     return "cancelled";
   }
 
   const response = await fetch(url, { credentials: "include" });
-  const verdict = classifyEpubResponse(response);
+  const verdict = classifyDownloadResponse(response);
 
   switch (verdict) {
-    case "epub":
+    case "file":
       await upload(response, download);
       break;
+    // The work's own page just loaded, so the work isn't deleted
     case "missing":
       await report({
-        kind: "missing",
-        reason: `AO3 HTTP ${String(response.status)}`,
+        kind: "unavailable",
+        reason: `AO3 has the work, but its download link answered HTTP ${String(response.status)}`,
       });
       break;
     case "unavailable":
@@ -165,15 +170,15 @@ async function fetchEpub(url: string, download: ArchiveDownload) {
 }
 
 async function upload(
-  epub: Response,
+  file: Response,
   download: ArchiveDownload,
 ): Promise<void> {
   const filename =
     /filename="([^"]+)"/.exec(
-      epub.headers.get("content-disposition") ?? "",
-    )?.[1] ?? `${String(download.work_id)}.epub`;
+      file.headers.get("content-disposition") ?? "",
+    )?.[1] ?? String(download.work_id);
   const form = new FormData();
-  form.append("file", await epub.blob(), filename);
+  form.append("file", await file.blob(), filename);
   form.append("filename", filename);
 
   // Reading the file can take a while
