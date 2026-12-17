@@ -33,6 +33,9 @@ describe("classifyDownloadResponse", () => {
         "content-disposition": 'attachment; filename="A.html"',
       }),
     ).toBe("file");
+    expect(verdict(200, { "content-type": "application/epub+zip" })).toBe(
+      "file",
+    );
     expect(verdict(200, html)).toBe("wait");
   });
 

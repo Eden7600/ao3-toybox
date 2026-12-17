@@ -81,8 +81,11 @@ export function classifyDownloadResponse(response: {
     return "wait";
   }
 
-  // By this and not the type, because AO3's other pages are HTML too
-  if (response.headers.get("content-disposition")?.includes("attachment")) {
+  // An HTML type alone proves nothing: AO3's other pages have it too
+  if (
+    response.headers.get("content-disposition")?.includes("attachment") ||
+    response.headers.get("content-type")?.includes("application/epub")
+  ) {
     return "file";
   }
 
