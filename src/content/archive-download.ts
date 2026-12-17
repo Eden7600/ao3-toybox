@@ -66,7 +66,10 @@ async function downloadFromWorkPage(download: ArchiveDownload): Promise<void> {
   }
 
   if (navigation.responseStatus === 404) {
-    await report({ kind: "missing", reason: "AO3 HTTP 404" });
+    await report({
+      kind: "missing",
+      reason: "AO3 HTTP 404 for the work's page",
+    });
 
     return;
   }
@@ -138,10 +141,11 @@ async function fetchEpub(url: string, download: ArchiveDownload) {
     case "epub":
       await upload(response, download);
       break;
+    // The work's own page just loaded, so the work isn't deleted
     case "missing":
       await report({
-        kind: "missing",
-        reason: `AO3 HTTP ${String(response.status)}`,
+        kind: "unavailable",
+        reason: `AO3 has the work, but its EPUB link answered HTTP ${String(response.status)}`,
       });
       break;
     case "unavailable":
